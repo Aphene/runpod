@@ -1,0 +1,65 @@
+# Use runtime instead of devel (saves ~3-4GB)
+FROM nvidia/cuda:12.4.0-runtime-ubuntu22.04
+
+ENV DEBIAN_FRONTEND=noninteractive
+ENV PYTHONUNBUFFERED=1
+# Reduce CUDA architectures to only modern GPUs
+ENV TORCH_CUDA_ARCH_LIST="7.5;8.0;8.6;8.9;9.0"
+ENV CUDA_HOME=/usr/local/cuda
+ENV PYOPENGL_PLATFORM=egl
+ENV HF_HOME=/workspace/models
+ENV TRANSFORMERS_CACHE=/workspace/models
+ENV MODEL_CACHE_DIR=/workspace/models
+
+# Install minimal system dependencies (removed build-essential, ninja, cmake)
+RUN apt-get update && apt-get install -y \
+    git python3.11 python3.11-dev python3-pip wget \
+    libgl1-mesa-glx libglib2.0-0 \
+    libglvnd0 libgl1 libglx0 libegl1 libgles2 \
+    curl && \
+    rm -rf /var/lib/apt/lists/*
+
+# Set Python 3.11 as default
+RUN update-alternatives --install /usr/bin/python3 python3 /usr/bin/python3.11 1 && \
+    update-alternatives --set python3 /usr/bin/python3.11 && \
+    update-alternatives --install /usr/bin/python python /usr/bin/python3 1
+
+# Install PyTorch with CUDA support
+RUN python3 -m pip install --no-cache-dir --upgrade pip && \
+    pip install --no-cache-dir \
+    torch torchvision torchaudio \
+    --index-url https://download.pytorch.org/whl/cu124 && \
+    pip install --no-cache-dir runpod
+
+WORKDIR /workspace
+
+# Clone Hunyuan3D-2 repository and install dependencies
+RUN git clone https://github.com/Tencent/Hunyuan3D-2.git && \
+    cd Hunyuan3D-2 && \
+    pip install --no-cache-dir -r requirements.txt && \
+    pip install --no-cache-dir \
+        diffusers transformers accelerate safetensors \
+        omegaconf einops gradio trimesh pymeshlab huggingface-hub \
+        xformers triton && \
+    rm -rf /root/.cache/pip && \
+    cd /workspace && \
+    rm -rf /workspace/Hunyuan3D-2/.git
+
+# Create model directory
+RUN mkdir -p /workspace/models && \
+    ln -s /workspace/models /workspace/Hunyuan3D-2/models
+
+# Copy handler
+COPY handler.py /workspace/handler.py
+
+# Final cleanup
+RUN find /workspace -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true && \
+    find /workspace -type f -name "*.pyc" -delete && \
+    rm -rf /root/.cache/* && \
+    rm -rf /tmp/* && \
+    apt-get clean && \
+    rm -rf /var/lib/apt/lists/*
+
+WORKDIR /workspace
+
+CMD ["python", "-u", "/workspace/handler.py"]

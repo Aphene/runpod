@@ -1,0 +1,13 @@
+.env
+*.pyc
+__pycache__/
+venv/
+*.log
+.DS_Store
+output*.glb
+output*.obj
+test_image.jpg
+models/
+*.tar.gz
+github.txt
+.claude/settings.local.json
